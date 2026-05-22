@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>肘击战机 | 手势射击</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+    body { overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; background: #0a0a1a; }
+    
+    /* 全屏启动按钮 - 最可靠的触发方式 */
+    #start-screen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(135deg, #0a0a2a 0%, #000000 100%);
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    
+    #start-btn {
+      background: linear-gradient(135deg, #ff6600, #ff2200);
+      border: none;
+      padding: 20px 50px;
+      font-size: 2rem;
+      font-weight: bold;
+      color: white;
+      border-radius: 60px;
+      cursor: pointer;
+      box-shadow: 0 0 40px rgba(255, 68, 0, 0.8);
+      transition: transform 0.2s, box-shadow 0.2s;
+      font-family: inherit;
+      margin-top: 30px;
+    }
+    #start-btn:hover { transform: scale(1.05); box-shadow: 0 0 60px rgba(255, 68, 0, 1); }
+    #start-btn:active { transform: scale(0.98); }
+    
+    .title { font-size: 4rem; font-weight: 900; background: linear-gradient(135deg, #ffaa44, #ff4411); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: 0 0 30px rgba(255,68,0,0.5); }
+    .subtitle { color: #aaa; margin-top: 10px; font-size: 1.1rem; }
+    .guide { display: flex; gap: 30px; margin-top: 50px; flex-wrap: wrap; justify-content: center; }
+    .guide-card { background: rgba(255,255,255,0.1); backdrop-filter: blur(10px); padding: 15px 25px; border-radius: 30px; text-align: center; color: white; }
+    .guide-card span { font-size: 2.5rem; display: block; margin-bottom: 8px; }
+    
+    #game-container { display: none; }
+    #video { position: fixed; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); z-index: 0; }
+    #game-canvas { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+    
+    .ui { position: fixed; z-index: 20; pointer-events: auto; }
+    .score-panel { background: rgba(0,0,0,0.6); backdrop-filter: blur(10px); border-radius: 20px; padding: 12px 20px; margin: 15px; color: white; border-left: 4px solid #ff6600; }
+    .score { font-size: 2rem; font-weight: bold; color: #ffaa44; }
+    .hand-status { background: rgba(0,0,0,0.6); backdrop-filter: blur(10px); border-radius: 30px; padding: 8px 18px; margin: 15px; color: white; }
+    .fire-btn { position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%); width: 80px; height: 80px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, #ff6600, #cc3300); border: 3px solid #ffaa66; box-shadow: 0 0 20px rgba(255,68,0,0.5); cursor: pointer; z-index: 20; display: flex; align-items: center; justify-content: center; font-size: 2rem; font-weight: bold; color: white; }
+    .reset-btn { position: fixed; bottom: 30px; right: 30px; width: 60px; height: 60px; border-radius: 50%; background: rgba(0,0,0,0.6); backdrop-filter: blur(10px); border: 2px solid #fff; color: white; font-size: 1.5rem; cursor: pointer; z-index: 20; display: flex; align-items: center; justify-content: center; }
+    .ammo-bar { width: 150px; height: 8px; background: #333; border-radius: 10px; margin-top: 8px; overflow: hidden; }
+    .ammo-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ffaa33, #ff5500); transition: width 0.1s; }
+    
+    .elbow-pop {
+      position: fixed; top: 40%; left: 50%; transform: translate(-50%, -50%);
+      font-size: 3rem; font-weight: 900; color: #ff3300; white-space: nowrap;
+      text-shadow: 4px 4px 0 #550000, 0 0 20px #ffaa00;
+      background: rgba(0,0,0,0.8); padding: 0.3rem 1.8rem; border-radius: 70px;
+      border: 2px solid #ff8800; z-index: 200; animation: popAnim 0.7s ease-out forwards;
+      pointer-events: none; font-family: monospace;
+    }
+    @keyframes popAnim {
+      0% { opacity: 0; transform: translate(-50%, -50%) scale(0.3); filter: blur(5px); }
+      25% { opacity: 1; transform: translate(-50%, -50%) scale(1.2); filter: blur(0); }
+      70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(0.8); visibility: hidden; }
+    }
+    .crash-flash { position: fixed; inset: 0; background: #ff4400; opacity: 0; pointer-events: none; z-index: 25; transition: opacity 0.08s; }
+  </style>
+</head>
+<body>
+
+<!-- 启动界面 - 必须点击按钮才请求摄像头 -->
+<div id="start-screen">
+  <div class="title">💥 肘击战机 💥</div>
+  <div class="subtitle">手势操控 · 空中格斗</div>
+  <button id="start-btn">🎮 允许摄像头 · 开始战斗</button>
+  <div class="guide">
+    <div class="guide-card"><span>✋</span>张开手掌<br>→ 开火</div>
+    <div class="guide-card"><span>✊</span>握拳<br>→ 辅助</div>
+    <div class="guide-card"><span>🖐️🖐️</span>双手左右<br>→ 控制方向</div>
+  </div>
+  <p style="color: #888; margin-top: 40px; font-size: 0.8rem;">⚠️ 点击按钮后浏览器会弹出摄像头权限弹窗，请点击「允许」</p>
+</div>
+
+<div id="game-container" style="display: none;">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="game-canvas"></canvas>
+  
+  <div class="ui" style="top: 10px; left: 10px;">
+    <div class="score-panel">
+      <div>💥 积分 <span id="score" class="score">0</span></div>
+      <div style="font-size: 0.8rem;">🏆 最高 <span id="highScore">0</span> &nbsp;| 🔥 连击 <span id="combo">0</span></div>
+      <div class="ammo-bar"><div class="ammo-fill" id="ammoFill"></div></div>
+    </div>
+  </div>
+  
+  <div class="ui hand-status" style="bottom: 20px; left: 20px; top: auto;">
+    <span id="gestureIcon">🕹️</span> <span id="modeText">等待手势...</span>
+  </div>
+  
+  <button id="fireManual" class="fire-btn">⚡</button>
+  <button id="resetGame" class="reset-btn">🔄</button>
+  <div class="crash-flash" id="crashFlash"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils@0.3/camera_utils.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/hands.js"></script>
+<script type="importmap">
+  { "imports": { "three": "https://unpkg.com/three@0.128.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+  import * as THREE from 'three';
+  
+  // ---------- DOM 元素 ----------
+  const startScreen = document.getElementById('start-screen');
+  const startBtn = document.getElementById('start-btn');
+  const gameContainer = document.getElementById('game-container');
+  const videoEl = document.getElementById('video');
+  const canvasEl = document.getElementById('game-canvas');
+  const scoreSpan = document.getElementById('score');
+  const highScoreSpan = document.getElementById('highScore');
+  const comboSpan = document.getElementById('combo');
+  const gestureIconSpan = document.getElementById('gestureIcon');
+  const modeTextSpan = document.getElementById('modeText');
+  const ammoFillDiv = document.getElementById('ammoFill');
+  const fireManualBtn = document.getElementById('fireManual');
+  const resetBtn = document.getElementById('resetGame');
+  const crashFlash = document.getElementById('crashFlash');
+  
+  // ---------- 游戏状态 ----------
+  let score = 0, highScore = 0, combo = 0;
+  let ammoEnergy = 1.0, overheatTimer = 0;
+  let invincibleTimer = 0;
+  let gameActive = false;
+  let manualFire = false;
+  
+  // 手势数据
+  let leftHandPos = null, rightHandPos = null;
+  let rightHandOpen = false;
+  let lastHandTime = Date.now() / 1000;
+  
+  // 战机位置
+  let planeX = 0, targetPlaneX = 0;
+  
+  // 游戏物体
+  let enemies = [], bullets = [];
+  let lastSpawn = 0, gameTime = 0;
+  
+  // 加载高分
+  try { highScore = parseInt(localStorage.getItem('elbowHigh')) || 0; } catch(e) {}
+  highScoreSpan.innerText = highScore;
+  
+  // ---------- Three.js 场景 (简化但酷炫) ----------
+  const renderer = new THREE.WebGLRenderer({ canvas: canvasEl, alpha: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x050b1a, 0);
+  
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0a1030, 0.008);
+  
+  const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 100);
+  camera.position.set(0, 2.2, 6);
+  camera.lookAt(0, 0, -10);
+  
+  // 灯光
+  const ambient = new THREE.AmbientLight(0x335588);
+  scene.add(ambient);
+  const dirLight = new THREE.DirectionalLight(0xffdd99, 1.2);
+  dirLight.position.set(5, 10, 5);
+  scene.add(dirLight);
+  
+  // 战机模型 (简单但好看)
+  const plane = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.6, 1.3, 8), new THREE.MeshStandardMaterial({ color: 0xdd4422, metalness: 0.8, emissive: 0x331100 }));
+  body.rotation.x = Math.PI / 2;
+  plane.add(body);
+  const cockpit = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16), new THREE.MeshStandardMaterial({ color: 0x88ccff, emissive: 0x2266aa }));
+  cockpit.position.set(0, 0.25, 0.4);
+  plane.add(cockpit);
+  const wL = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.6), new THREE.MeshStandardMaterial({ color: 0xcc5533 }));
+  wL.position.set(-0.75, 0.05, -0.1);
+  plane.add(wL);
+  const wR = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.6), new THREE.MeshStandardMaterial({ color: 0xcc5533 }));
+  wR.position.set(0.75, 0.05, -0.1);
+  plane.add(wR);
+  const engineGlow = new THREE.PointLight(0xff6600, 0.8, 8);
+  engineGlow.position.set(0, -0.1, -0.7);
+  plane.add(engineGlow);
+  scene.add(plane);
+  plane.position.y = -0.2;
+  
+  // 星空
+  const stars = [];
+  for (let i = 0; i < 800; i++) {
+    const star = new THREE.Mesh(new THREE.SphereGeometry(0.05, 4), new THREE.MeshStandardMaterial({ color: 0xffffff }));
+    star.position.set((Math.random() - 0.5) * 100, (Math.random() - 0.5) * 50, (Math.random() - 0.5) * 60 - 30);
+    scene.add(star);
+    stars.push(star);
+  }
+  
+  // 敌机工厂
+  function createEnemy() {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.9, 6), new THREE.MeshStandardMaterial({ color: 0xaa44ff, emissive: 0x331166 }));
+    g.add(core);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.1, 0.4), new THREE.MeshStandardMaterial({ color: 0x8822cc }));
+    wing.position.set(0, 0.2, -0.2);
+    g.add(wing);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6), new THREE.MeshStandardMaterial({ color: 0xff4422 }));
+    eye.position.set(0, 0.45, 0.4);
+    g.add(eye);
+    g.position.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 1.5, -12 - Math.random() * 12);
+    g.userData = { speed: 5 + Math.random() * 3 };
+    return g;
+  }
+  
+  function spawnEnemy() {
+    if (enemies.length >= 8) return;
+    const e = createEnemy();
+    scene.add(e);
+    enemies.push(e);
+  }
+  
+  // 子弹
+  function shoot() {
+    if (overheatTimer > 0) return;
+    if (ammoEnergy <= 0.05) return;
+    const bullet = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6), new THREE.MeshStandardMaterial({ color: 0xffaa44, emissive: 0xff4400 }));
+    bullet.position.set(plane.position.x, plane.position.y + 0.35, plane.position.z - 0.8);
+    bullet.userData = { speed: 18 };
+    scene.add(bullet);
+    bullets.push(bullet);
+    ammoEnergy = Math.max(0, ammoEnergy - 0.048);
+    updateAmmoBar();
+    if (ammoEnergy <= 0.02) overheatTimer = 0.5;
+  }
+  
+  function updateAmmoBar() {
+    let pct = Math.max(0, ammoEnergy) * 100;
+    ammoFillDiv.style.width = pct + '%';
+    if (overheatTimer > 0) ammoFillDiv.style.backgroundColor = '#aa4444';
+    else ammoFillDiv.style.backgroundColor = '#ffaa33';
+  }
+  
+  // 肘击特效
+  function showElbow() {
+    const div = document.createElement('div');
+    div.className = 'elbow-pop';
+    div.innerText = '💢 你被肘击了 💢';
+    document.body.appendChild(div);
+    setTimeout(() => div.remove(), 800);
+    crashFlash.style.opacity = '0.7';
+    setTimeout(() => crashFlash.style.opacity = '0', 150);
+  }
+  
+  function applyCollision() {
+    if (invincibleTimer > 0 || !gameActive) return;
+    invincibleTimer = 0.6;
+    score = Math.max(0, score - 12);
+    combo = 0;
+    comboSpan.innerText = combo;
+    showElbow();  // 核心：显示肘击汉字
+    updateScoreUI();
+    // 闪白
+    plane.children.forEach(c => { if(c.material) c.material.emissiveIntensity = 0.8; });
+    setTimeout(() => plane.children.forEach(c => { if(c.material) c.material.emissiveIntensity = 0; }), 200);
+  }
+  
+  function updateScoreUI() {
+    scoreSpan.innerText = Math.floor(score);
+    if (score > highScore) {
+      highScore = Math.floor(score);
+      highScoreSpan.innerText = highScore;
+      localStorage.setItem('elbowHigh', highScore);
+    }
+  }
+  
+  function addPoints(p) {
+    score += p;
+    combo++;
+    comboSpan.innerText = combo;
+    updateScoreUI();
+  }
+  
+  // 游戏更新循环
+  let lastFrame = performance.now();
+  function updateGame(dt) {
+    if (!gameActive) return;
+    if (dt > 0.033) dt = 0.033;
+    
+    // 冷却
+    if (invincibleTimer > 0) invincibleTimer -= dt;
+    if (overheatTimer > 0) {
+      overheatTimer -= dt;
+      if (overheatTimer <= 0) ammoEnergy = Math.min(1.0, ammoEnergy + 0.3);
+    } else {
+      ammoEnergy = Math.min(1.0, ammoEnergy + dt * 0.5);
+    }
+    updateAmmoBar();
+    
+    // 手势控制飞机X轴 (左右手掌差值)
+    let target = 0;
+    if (leftHandPos && rightHandPos) {
+      target = (rightHandPos.x - leftHandPos.x) * 10;
+    } else if (leftHandPos) {
+      target = (leftHandPos.x - 0.5) * 7;
+    } else if (rightHandPos) {
+      target = (rightHandPos.x - 0.5) * 7;
+    }
+    target = Math.min(3.8, Math.max(-3.8, target));
+    planeX += (target - planeX) * dt * 12;
+    plane.position.x = planeX;
+    plane.rotation.z = planeX * -0.15;
+    
+    // 开火: 右手张开 或 手动按钮
+    const shouldFire = (rightHandOpen && (Date.now()/1000 - lastHandTime < 0.4)) || manualFire;
+    if (shouldFire && overheatTimer <= 0 && ammoEnergy > 0.05) {
+      if (!window._shotCD || Date.now() - window._shotCD > 130) {
+        shoot();
+        window._shotCD = Date.now();
+      }
+    }
+    
+    // 生成敌人
+    gameTime += dt;
+    if (gameTime - lastSpawn > 1.0 && enemies.length < 8) {
+      spawnEnemy();
+      lastSpawn = gameTime;
+    }
+    
+    // 移动敌人 + 碰撞
+    for (let i = enemies.length-1; i >= 0; i--) {
+      const e = enemies[i];
+      e.position.z += e.userData.speed * dt;
+      if (e.position.z > 7) {
+        scene.remove(e);
+        enemies.splice(i,1);
+        continue;
+      }
+      const dx = e.position.x - plane.position.x;
+      const dy = e.position.y - plane.position.y;
+      const dz = e.position.z - plane.position.z;
+      if (Math.hypot(dx, dy, dz) < 1.0) {
+        applyCollision();
+        scene.remove(e);
+        enemies.splice(i,1);
+      }
+    }
+    
+    // 子弹更新
+    for (let i = bullets.length-1; i >= 0; i--) {
+      const b = bullets[i];
+      b.position.z -= b.userData.speed * dt;
+      if (b.position.z < -12 || b.position.z > 8) {
+        scene.remove(b);
+        bullets.splice(i,1);
+        continue;
+      }
+      let hit = false;
+      for (let j = enemies.length-1; j >= 0; j--) {
+        const e = enemies[j];
+        if (Math.hypot(b.position.x - e.position.x, b.position.y - e.position.y, b.position.z - e.position.z) < 0.7) {
+          scene.remove(e);
+          enemies.splice(j,1);
+          hit = true;
+          addPoints(18 + Math.floor(combo * 2));
+          break;
+        }
+      }
+      if (hit) {
+        scene.remove(b);
+        bullets.splice(i,1);
+      }
+    }
+    
+    // 星空流动
+    stars.forEach(s => { s.position.z += 0.5 * dt; if (s.position.z > 20) s.position.z = -40; });
+    if (engineGlow) engineGlow.intensity = 0.6 + Math.sin(Date.now() * 0.02) * 0.5;
+  }
+  
+  // ---------- MediaPipe 手势 ----------
+  let hands = null;
+  let cameraHelper = null;
+  
+  function onHandResults(results) {
+    const now = Date.now() / 1000;
+    lastHandTime = now;
+    if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) {
+      leftHandPos = rightHandPos = null;
+      rightHandOpen = false;
+      gestureIconSpan.innerText = "❌";
+      modeTextSpan.innerText = "未检测到手";
+      return;
+    }
+    
+    const lm = results.multiHandLandmarks;
+    const handedness = results.multiHandedness;
+    let leftIdx = -1, rightIdx = -1;
+    for (let i = 0; i < lm.length; i++) {
+      if (handedness[i].label === 'Left') leftIdx = i;
+      else if (handedness[i].label === 'Right') rightIdx = i;
+    }
+    
+    function getCenter(l) {
+      return { x: (l[0].x + l[9].x)/2, y: (l[0].y + l[9].y)/2 };
+    }
+    
+    function isOpenPalm(l) {
+      const idx = l[8], mid = l[12], base = l[0];
+      const spread = Math.hypot(idx.x - mid.x, idx.y - mid.y);
+      const distIdx = Math.hypot(idx.x - base.x, idx.y - base.y);
+      return spread > 0.085 && distIdx > 0.12;
+    }
+    
+    if (leftIdx !== -1) leftHandPos = getCenter(lm[leftIdx]);
+    else leftHandPos = null;
+    
+    if (rightIdx !== -1) {
+      rightHandPos = getCenter(lm[rightIdx]);
+      rightHandOpen = isOpenPalm(lm[rightIdx]);
+    } else {
+      rightHandPos = null;
+      rightHandOpen = false;
+    }
+    
+    if (rightHandOpen) {
+      gestureIconSpan.innerText = "🔥✋";
+      modeTextSpan.innerText = "开火中！";
+    } else if (leftHandPos && rightHandPos) {
+      gestureIconSpan.innerText = "🕹️✈️";
+      modeTextSpan.innerText = "双手控制方向";
+    } else {
+      gestureIconSpan.innerText = "🖐️";
+      modeTextSpan.innerText = "伸出双手控制战机";
+    }
+  }
+  
+  async function initCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: "user" } });
+      videoEl.srcObject = stream;
+      await videoEl.play();
+      
+      hands = new Hands({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4/${f}` });
+      hands.setOptions({ maxNumHands: 2, modelComplexity: 1, minDetectionConfidence: 0.6, minTrackingConfidence: 0.5, selfieMode: true });
+      hands.onResults(onHandResults);
+      
+      cameraHelper = new Camera(videoEl, { onFrame: async () => { if (hands) await hands.send({ image: videoEl }); }, width: 640, height: 480 });
+      cameraHelper.start();
+      
+      // 启动游戏
+      gameActive = true;
+      gameContainer.style.display = "block";
+      startScreen.style.display = "none";
+      
+      // 重置游戏
+      resetGameLogic();
+      
+    } catch (err) {
+      alert("摄像头错误: " + err.message + "\n请检查权限并刷新页面重试");
+      console.error(err);
+    }
+  }
+  
+  function resetGameLogic() {
+    score = 0; combo = 0;
+    updateScoreUI();
+    comboSpan.innerText = 0;
+    ammoEnergy = 1.0; overheatTimer = 0;
+    updateAmmoBar();
+    invincibleTimer = 0;
+    planeX = 0;
+    plane.position.x = 0;
+    for (let e of enemies) scene.remove(e);
+    for (let b of bullets) scene.remove(b);
+    enemies = [];
+    bullets = [];
+    gameTime = 0; lastSpawn = 0;
+    for (let i = 0; i < 4; i++) spawnEnemy();
+  }
+  
+  // 按钮事件
+  fireManualBtn.addEventListener('mousedown', () => manualFire = true);
+  fireManualBtn.addEventListener('mouseup', () => manualFire = false);
+  fireManualBtn.addEventListener('touchstart', (e) => { e.preventDefault(); manualFire = true; });
+  fireManualBtn.addEventListener('touchend', () => manualFire = false);
+  resetBtn.addEventListener('click', () => resetGameLogic());
+  startBtn.addEventListener('click', () => initCamera());
+  
+  // 动画循环
+  let prevTime = performance.now();
+  function animate() {
+    const now = performance.now();
+    let dt = Math.min(0.033, (now - prevTime) / 1000);
+    prevTime = now;
+    updateGame(dt);
+    
+    // 相机跟随
+    camera.position.x += (plane.position.x * 0.1 - camera.position.x) * 0.1;
+    camera.lookAt(plane.position.x * 0.4, 0, -10);
+    renderer.render(scene, camera);
+    requestAnimationFrame(animate);
+  }
+  
+  animate();
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+</script>
+</body>
+</html>
